@@ -402,6 +402,8 @@
   "Enter the matrix position for the new key.": "Enter the matrix position for the new key.",
   "Row": "Row",
   "Column": "Column",
+  "Width (U)": "Width (U)",
+  "Height (U)": "Height (U)",
   "A key with this matrix position already exists.": "A key with this matrix position already exists.",
   "Row must be 0-{{maxRow}} and Column must be 0-{{maxCol}}.": "Row must be 0-{{maxRow}} and Column must be 0-{{maxCol}}.",
   "Select Layout": "Select Layout",

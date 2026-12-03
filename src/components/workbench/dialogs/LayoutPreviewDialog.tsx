@@ -11,6 +11,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Divider,
   FormControl,
   IconButton,
   InputLabel,
@@ -26,7 +27,13 @@ import { t } from 'i18next';
 import KeyModel from '../../../models/KeyModel';
 import { KEY_SIZE } from '../../configure/keycap/Keycap';
 import {
+  applyKeyRotation,
+  applyKeySize,
+  KEY_HEIGHT_PRESETS,
+  KEY_WIDTH_PRESETS,
   parseQmkKeyboardJson,
+  parseRotationAngle,
+  parseRotationOrigin,
   QmkLayoutKey,
   qmkLayoutKeyToKeyModel,
   getLayoutViewContent,
@@ -40,6 +47,16 @@ const MARGIN_H = 5;
 const ROOF_TOP = 3;
 const GRID_SNAP = 0.125;
 
+function withCurrentSizeOption(
+  presets: number[],
+  current: number | undefined
+): number[] {
+  if (current === undefined || presets.includes(current)) {
+    return presets;
+  }
+  return [...presets, current].sort((a, b) => a - b);
+}
+
 function snapToGrid(value: number): number {
   return Math.round(value / GRID_SNAP) * GRID_SNAP;
 }
@@ -48,6 +65,8 @@ function snapToGrid(value: number): number {
 type EditorState = {
   positionOverrides: Record<number, { x: number; y: number }>;
   matrixOverrides: Record<number, { row: number; col: number }>;
+  sizeOverrides: Record<number, { w: number; h: number }>;
+  rotationOverrides: Record<number, { r: number; rx: number; ry: number }>;
   addedKeys: QmkLayoutKey[];
   deletedIndices: Set<number>;
 };
@@ -56,6 +75,8 @@ function createEmptyState(): EditorState {
   return {
     positionOverrides: {},
     matrixOverrides: {},
+    sizeOverrides: {},
+    rotationOverrides: {},
     addedKeys: [],
     deletedIndices: new Set(),
   };
@@ -66,6 +87,11 @@ type KeycapPreviewProps = {
   layoutIndex: number;
   overrideX?: number;
   overrideY?: number;
+  overrideW?: number;
+  overrideH?: number;
+  overrideR?: number;
+  overrideRx?: number;
+  overrideRy?: number;
   matrixRow: number;
   matrixCol: number;
   isDragging: boolean;
@@ -79,6 +105,11 @@ function KeycapPreview({
   layoutIndex,
   overrideX,
   overrideY,
+  overrideW,
+  overrideH,
+  overrideR,
+  overrideRx,
+  overrideRy,
   matrixRow,
   matrixCol,
   isDragging,
@@ -86,10 +117,23 @@ function KeycapPreview({
   onMouseDown,
   onMatrixStep,
 }: KeycapPreviewProps) {
-  const width = model.width;
-  const height = model.height;
+  const width = overrideW !== undefined ? overrideW * KEY_SIZE : model.width;
+  const height = overrideH !== undefined ? overrideH * KEY_SIZE : model.height;
   const top = overrideY !== undefined ? overrideY * KEY_SIZE : model.top;
   const left = overrideX !== undefined ? overrideX * KEY_SIZE : model.left;
+  const hasRotationOverride =
+    overrideR !== undefined ||
+    overrideRx !== undefined ||
+    overrideRy !== undefined;
+  const rotate = overrideR ?? model.rotate;
+  const rx = overrideRx ?? model.rx;
+  const ry = overrideRy ?? model.ry;
+  const transformStyle: React.CSSProperties = hasRotationOverride
+    ? {
+        transform: `rotate(${rotate}deg)`,
+        transformOrigin: `${rx * KEY_SIZE}px ${ry * KEY_SIZE}px`,
+      }
+    : model.styleTransform;
 
   const baseStyle: React.CSSProperties = {
     position: 'absolute',
@@ -135,7 +179,7 @@ function KeycapPreview({
       ]
         .filter(Boolean)
         .join(' ')}
-      style={model.styleTransform}
+      style={transformStyle}
       onMouseDown={onMouseDown}
     >
       <div className="layout-preview-key" style={baseStyle} />
@@ -188,7 +232,13 @@ function KeycapPreview({
 type AddKeyDialogProps = {
   open: boolean;
   onClose: () => void;
-  onAdd: (index: number, row: number, col: number) => void;
+  onAdd: (
+    index: number,
+    row: number,
+    col: number,
+    w: number,
+    h: number
+  ) => void;
   existingMatrixPositions: [number, number][];
   keyCount: number;
   defaultRow: number;
@@ -207,12 +257,16 @@ function AddKeyDialog({
   const [index, setIndex] = useState('');
   const [row, setRow] = useState('');
   const [col, setCol] = useState('');
+  const [width, setWidth] = useState<number>(1);
+  const [height, setHeight] = useState<number>(1);
 
   useEffect(() => {
     if (open) {
       setIndex(String(keyCount));
       setRow(String(defaultRow));
       setCol(String(defaultCol));
+      setWidth(1);
+      setHeight(1);
     }
   }, [open, keyCount, defaultRow, defaultCol]);
 
@@ -243,7 +297,7 @@ function AddKeyDialog({
 
   const handleSubmit = () => {
     if (!isValid) return;
-    onAdd(indexNum, rowNum, colNum);
+    onAdd(indexNum, rowNum, colNum, width, height);
     onClose();
   };
 
@@ -287,6 +341,36 @@ function AddKeyDialog({
               inputProps={{ min: 0 }}
               sx={{ flex: 1 }}
             />
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <FormControl size="small" sx={{ flex: 1 }}>
+              <InputLabel>{t('Width (U)')}</InputLabel>
+              <Select
+                value={width}
+                label={t('Width (U)')}
+                onChange={(e) => setWidth(Number(e.target.value))}
+              >
+                {KEY_WIDTH_PRESETS.map((preset) => (
+                  <MenuItem key={preset} value={preset}>
+                    {preset}U
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl size="small" sx={{ flex: 1 }}>
+              <InputLabel>{t('Height (U)')}</InputLabel>
+              <Select
+                value={height}
+                label={t('Height (U)')}
+                onChange={(e) => setHeight(Number(e.target.value))}
+              >
+                {KEY_HEIGHT_PRESETS.map((preset) => (
+                  <MenuItem key={preset} value={preset}>
+                    {preset}U
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
           </div>
         </div>
         {isDuplicate && (
@@ -401,20 +485,30 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
   const layoutContent: LayoutViewContent | null = useMemo(() => {
     if (visibleKeyEntries.length === 0) return null;
     const models = visibleKeyEntries.map(({ model, index }) => {
-      const override = editorState.positionOverrides[index];
-      if (override) {
+      const posOverride = editorState.positionOverrides[index];
+      const sizeOverride = editorState.sizeOverrides[index];
+      const rotOverride = editorState.rotationOverrides[index];
+      if (posOverride || sizeOverride || rotOverride) {
         return qmkLayoutKeyToKeyModel({
           matrix: [0, 0], // dummy, not used for display
-          x: override.x,
-          y: override.y,
-          w: model.w,
-          h: model.h,
+          x: posOverride?.x ?? model.x,
+          y: posOverride?.y ?? model.y,
+          w: sizeOverride?.w ?? model.w,
+          h: sizeOverride?.h ?? model.h,
+          r: rotOverride?.r ?? model.rotate,
+          rx: rotOverride?.rx ?? model.rx,
+          ry: rotOverride?.ry ?? model.ry,
         });
       }
       return model;
     });
     return getLayoutViewContent(models);
-  }, [visibleKeyEntries, editorState.positionOverrides]);
+  }, [
+    visibleKeyEntries,
+    editorState.positionOverrides,
+    editorState.sizeOverrides,
+    editorState.rotationOverrides,
+  ]);
 
   // Compute scale
   useEffect(() => {
@@ -483,14 +577,14 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
 
   // Add key at a specific index (insert into layout array)
   const handleAddKey = useCallback(
-    (index: number, row: number, col: number) => {
+    (index: number, row: number, col: number, w: number, h: number) => {
       if (!props.keyboardJsonContent || !props.onChange || !selectedLayout)
         return;
       try {
         const json = JSON.parse(props.keyboardJsonContent);
         const layoutKeys: QmkLayoutKey[] =
           json.layouts?.[selectedLayout]?.layout ?? [];
-        const newKey: QmkLayoutKey = { matrix: [row, col], x: 0, y: 0 };
+        const newKey = applyKeySize({ matrix: [row, col], x: 0, y: 0 }, w, h);
         layoutKeys.splice(index, 0, newKey);
         json.layouts[selectedLayout].layout = layoutKeys;
         const updated = JSON.stringify(json, null, 2);
@@ -501,6 +595,147 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
       }
     },
     [props.keyboardJsonContent, props.onChange, selectedLayout]
+  );
+
+  // Selected key size (w, h in key units)
+  const selectedKeySize = useMemo(() => {
+    if (
+      selectedKeyIndex === null ||
+      editorState.deletedIndices.has(selectedKeyIndex)
+    ) {
+      return null;
+    }
+    const model = allKeyModels[selectedKeyIndex];
+    if (!model) return null;
+    const sizeOverride = editorState.sizeOverrides[selectedKeyIndex];
+    return {
+      w: sizeOverride?.w ?? model.w,
+      h: sizeOverride?.h ?? model.h,
+    };
+  }, [
+    selectedKeyIndex,
+    editorState.deletedIndices,
+    editorState.sizeOverrides,
+    allKeyModels,
+  ]);
+
+  const widthOptions = useMemo(
+    () => withCurrentSizeOption(KEY_WIDTH_PRESETS, selectedKeySize?.w),
+    [selectedKeySize?.w]
+  );
+  const heightOptions = useMemo(
+    () => withCurrentSizeOption(KEY_HEIGHT_PRESETS, selectedKeySize?.h),
+    [selectedKeySize?.h]
+  );
+
+  const handleSizeChange = useCallback(
+    (axis: 'w' | 'h', value: number) => {
+      if (selectedKeyIndex === null || !selectedKeySize) return;
+      if (selectedKeySize[axis] === value) return;
+      const nextW = axis === 'w' ? value : selectedKeySize.w;
+      const nextH = axis === 'h' ? value : selectedKeySize.h;
+      setEditorState((prev) => ({
+        ...prev,
+        sizeOverrides: {
+          ...prev.sizeOverrides,
+          [selectedKeyIndex]: { w: nextW, h: nextH },
+        },
+      }));
+    },
+    [selectedKeyIndex, selectedKeySize]
+  );
+
+  // Selected key rotation (r in degrees, rx/ry in key units)
+  const selectedKeyRotation = useMemo(() => {
+    if (
+      selectedKeyIndex === null ||
+      editorState.deletedIndices.has(selectedKeyIndex)
+    ) {
+      return null;
+    }
+    const model = allKeyModels[selectedKeyIndex];
+    if (!model) return null;
+    const posOverride = editorState.positionOverrides[selectedKeyIndex];
+    const rotOverride = editorState.rotationOverrides[selectedKeyIndex];
+    return {
+      r: rotOverride?.r ?? model.rotate,
+      rx: rotOverride?.rx ?? model.rx,
+      ry: rotOverride?.ry ?? model.ry,
+      x: posOverride?.x ?? model.x,
+      y: posOverride?.y ?? model.y,
+    };
+  }, [
+    selectedKeyIndex,
+    editorState.deletedIndices,
+    editorState.positionOverrides,
+    editorState.rotationOverrides,
+    allKeyModels,
+  ]);
+
+  const [rInput, setRInput] = useState('');
+  const [rxInput, setRxInput] = useState('');
+  const [ryInput, setRyInput] = useState('');
+
+  useEffect(() => {
+    if (selectedKeyRotation) {
+      setRInput(String(selectedKeyRotation.r));
+      setRxInput(String(selectedKeyRotation.rx));
+      setRyInput(String(selectedKeyRotation.ry));
+    } else {
+      setRInput('');
+      setRxInput('');
+      setRyInput('');
+    }
+  }, [
+    selectedKeyIndex,
+    selectedKeyRotation?.r,
+    selectedKeyRotation?.rx,
+    selectedKeyRotation?.ry,
+  ]);
+
+  const handleRotationChange = useCallback(
+    (field: 'r' | 'rx' | 'ry', value: number) => {
+      if (selectedKeyIndex === null || !selectedKeyRotation) return;
+      let nextR = selectedKeyRotation.r;
+      let nextRx = selectedKeyRotation.rx;
+      let nextRy = selectedKeyRotation.ry;
+
+      if (field === 'r') {
+        if (value === 0) {
+          nextR = 0;
+          nextRx = 0;
+          nextRy = 0;
+        } else {
+          // Default rotation origin to the key's own top-left when rotating from 0
+          if (nextR === 0 && nextRx === 0 && nextRy === 0) {
+            nextRx = selectedKeyRotation.x;
+            nextRy = selectedKeyRotation.y;
+          }
+          nextR = value;
+        }
+      } else if (field === 'rx') {
+        nextRx = value;
+      } else {
+        nextRy = value;
+      }
+
+      if (
+        nextR === selectedKeyRotation.r &&
+        nextRx === selectedKeyRotation.rx &&
+        nextRy === selectedKeyRotation.ry
+      ) {
+        return;
+      }
+
+      setEditorState((prev) => ({
+        ...prev,
+        rotationOverrides: {
+          ...prev.rotationOverrides,
+          [selectedKeyIndex]: { r: nextR, rx: nextRx, ry: nextRy },
+        },
+      }));
+    },
+    [selectedKeyIndex, selectedKeyRotation]
   );
 
   // Delete selected key
@@ -605,6 +840,8 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
   const hasChanges =
     Object.keys(editorState.positionOverrides).length > 0 ||
     Object.keys(editorState.matrixOverrides).length > 0 ||
+    Object.keys(editorState.sizeOverrides).length > 0 ||
+    Object.keys(editorState.rotationOverrides).length > 0 ||
     editorState.addedKeys.length > 0 ||
     editorState.deletedIndices.size > 0;
 
@@ -637,6 +874,35 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
         }
       }
 
+      // Apply size overrides to original keys
+      for (const [indexStr, override] of Object.entries(
+        editorState.sizeOverrides
+      )) {
+        const index = Number(indexStr);
+        if (index >= 0 && index < layoutKeys.length) {
+          layoutKeys[index] = applyKeySize(
+            layoutKeys[index],
+            override.w,
+            override.h
+          );
+        }
+      }
+
+      // Apply rotation overrides to original keys
+      for (const [indexStr, override] of Object.entries(
+        editorState.rotationOverrides
+      )) {
+        const index = Number(indexStr);
+        if (index >= 0 && index < layoutKeys.length) {
+          layoutKeys[index] = applyKeyRotation(
+            layoutKeys[index],
+            override.r,
+            override.rx,
+            override.ry
+          );
+        }
+      }
+
       // Remove deleted keys (in reverse order to preserve indices)
       const sortedDeleted = [...editorState.deletedIndices].sort(
         (a, b) => b - a
@@ -647,15 +913,29 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
         }
       }
 
-      // Add new keys (with position overrides if dragged)
+      // Add new keys (with position/size/rotation overrides if edited)
       editorState.addedKeys.forEach((key, i) => {
         const addedIndex = originalKeyModels.length + i;
-        const override = editorState.positionOverrides[addedIndex];
-        layoutKeys.push({
+        const posOverride = editorState.positionOverrides[addedIndex];
+        const sizeOverride = editorState.sizeOverrides[addedIndex];
+        const rotOverride = editorState.rotationOverrides[addedIndex];
+        let nextKey: QmkLayoutKey = {
           ...key,
-          x: override?.x ?? key.x,
-          y: override?.y ?? key.y,
-        });
+          x: posOverride?.x ?? key.x,
+          y: posOverride?.y ?? key.y,
+        };
+        if (sizeOverride) {
+          nextKey = applyKeySize(nextKey, sizeOverride.w, sizeOverride.h);
+        }
+        if (rotOverride) {
+          nextKey = applyKeyRotation(
+            nextKey,
+            rotOverride.r,
+            rotOverride.rx,
+            rotOverride.ry
+          );
+        }
+        layoutKeys.push(nextKey);
       });
 
       json.layouts[selectedLayout].layout = layoutKeys;
@@ -725,8 +1005,9 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 4,
-          padding: '4px 8px',
+          flexWrap: 'wrap',
+          gap: 6,
+          padding: '12px 8px 6px',
           borderBottom: '1px solid #e0e0e0',
           flexShrink: 0,
         }}
@@ -752,6 +1033,124 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
                 </IconButton>
               </span>
             </Tooltip>
+            <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+            <FormControl
+              size="small"
+              disabled={selectedKeySize === null}
+              sx={{ minWidth: 100 }}
+            >
+              <InputLabel>{t('Width (U)')}</InputLabel>
+              <Select
+                value={selectedKeySize ? String(selectedKeySize.w) : ''}
+                label={t('Width (U)')}
+                onChange={(e) => {
+                  const value = Number(e.target.value);
+                  if (!Number.isNaN(value)) {
+                    handleSizeChange('w', value);
+                  }
+                }}
+              >
+                {widthOptions.map((preset) => (
+                  <MenuItem key={preset} value={String(preset)}>
+                    {preset}U
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <FormControl
+              size="small"
+              disabled={selectedKeySize === null}
+              sx={{ minWidth: 100 }}
+            >
+              <InputLabel>{t('Height (U)')}</InputLabel>
+              <Select
+                value={selectedKeySize ? String(selectedKeySize.h) : ''}
+                label={t('Height (U)')}
+                onChange={(e) => {
+                  const value = Number(e.target.value);
+                  if (!Number.isNaN(value)) {
+                    handleSizeChange('h', value);
+                  }
+                }}
+              >
+                {heightOptions.map((preset) => (
+                  <MenuItem key={preset} value={String(preset)}>
+                    {preset}U
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <Divider orientation="vertical" flexItem sx={{ mx: 0.5 }} />
+            <TextField
+              label="R (°)"
+              size="small"
+              type="number"
+              disabled={selectedKeyRotation === null}
+              value={rInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setRInput(raw);
+                const parsedValue = parseRotationAngle(raw);
+                if (parsedValue !== null) {
+                  handleRotationChange('r', parsedValue);
+                }
+              }}
+              onBlur={() => {
+                if (selectedKeyRotation) {
+                  setRInput(String(selectedKeyRotation.r));
+                }
+              }}
+              inputProps={{ min: -180, max: 180, step: 5 }}
+              sx={{ width: 84 }}
+            />
+            <TextField
+              label="RX"
+              size="small"
+              type="number"
+              disabled={
+                selectedKeyRotation === null || selectedKeyRotation.r === 0
+              }
+              value={rxInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setRxInput(raw);
+                const parsedValue = parseRotationOrigin(raw);
+                if (parsedValue !== null) {
+                  handleRotationChange('rx', parsedValue);
+                }
+              }}
+              onBlur={() => {
+                if (selectedKeyRotation) {
+                  setRxInput(String(selectedKeyRotation.rx));
+                }
+              }}
+              inputProps={{ min: -100, max: 100, step: 0.25 }}
+              sx={{ width: 78 }}
+            />
+            <TextField
+              label="RY"
+              size="small"
+              type="number"
+              disabled={
+                selectedKeyRotation === null || selectedKeyRotation.r === 0
+              }
+              value={ryInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setRyInput(raw);
+                const parsedValue = parseRotationOrigin(raw);
+                if (parsedValue !== null) {
+                  handleRotationChange('ry', parsedValue);
+                }
+              }}
+              onBlur={() => {
+                if (selectedKeyRotation) {
+                  setRyInput(String(selectedKeyRotation.ry));
+                }
+              }}
+              inputProps={{ min: -100, max: 100, step: 0.25 }}
+              sx={{ width: 78 }}
+            />
             {hasMultipleLayouts && (
               <FormControl size="small" sx={{ minWidth: 200 }}>
                 <InputLabel>{t('Select Layout')}</InputLabel>
@@ -800,6 +1199,8 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
                   {visibleKeyEntries.map(({ model, index }, visibleIndex) => {
                     const override = editorState.positionOverrides[index];
                     const matrixOverride = editorState.matrixOverrides[index];
+                    const sizeOverride = editorState.sizeOverrides[index];
+                    const rotOverride = editorState.rotationOverrides[index];
                     // Get matrix from: override > addedKeys > originalLayoutKeys
                     const isAddedKey = index >= originalLayoutKeys.length;
                     const baseMatrix = isAddedKey
@@ -817,6 +1218,11 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
                         layoutIndex={visibleIndex}
                         overrideX={override?.x}
                         overrideY={override?.y}
+                        overrideW={sizeOverride?.w}
+                        overrideH={sizeOverride?.h}
+                        overrideR={rotOverride?.r}
+                        overrideRx={rotOverride?.rx}
+                        overrideRy={rotOverride?.ry}
                         matrixRow={matrixRow}
                         matrixCol={matrixCol}
                         isDragging={draggingKeyIndex === index}
@@ -828,6 +1234,15 @@ export function KeyboardLayoutPanel(props: KeyboardLayoutPanelProps) {
                       />
                     );
                   })}
+                  {selectedKeyRotation && selectedKeyRotation.r !== 0 && (
+                    <div
+                      className="layout-preview-rotation-origin"
+                      style={{
+                        left: selectedKeyRotation.rx * KEY_SIZE,
+                        top: selectedKeyRotation.ry * KEY_SIZE,
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             )}
