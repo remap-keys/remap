@@ -3,6 +3,79 @@ import { KeyOp } from '../../gen/types/KeyboardDefinition';
 
 const DEFAULT_KEY_COLOR = '#cccccc';
 
+export const KEY_WIDTH_PRESETS = [
+  1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 6, 6.25, 6.5, 7,
+];
+export const KEY_HEIGHT_PRESETS = [1, 1.25, 1.5, 2];
+
+const SIGNED_DECIMAL_RE = /^-?\d+(\.\d+)?$/;
+
+export function parseRotationAngle(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!SIGNED_DECIMAL_RE.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < -180 || parsed > 180) {
+    return null;
+  }
+  return parsed === 0 ? 0 : parsed;
+}
+
+export function parseRotationOrigin(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!SIGNED_DECIMAL_RE.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < -100 || parsed > 100) {
+    return null;
+  }
+  return parsed === 0 ? 0 : parsed;
+}
+
+export function applyKeySize(
+  key: QmkLayoutKey,
+  w: number,
+  h: number
+): QmkLayoutKey {
+  const next: QmkLayoutKey = { ...key };
+  if (w === 1) {
+    delete next.w;
+  } else {
+    next.w = w;
+  }
+  if (h === 1) {
+    delete next.h;
+  } else {
+    next.h = h;
+  }
+  return next;
+}
+
+export function applyKeyRotation(
+  key: QmkLayoutKey,
+  r: number,
+  rx: number,
+  ry: number
+): QmkLayoutKey {
+  const next: QmkLayoutKey = { ...key };
+  if (r === 0) {
+    delete next.r;
+    delete next.rx;
+    delete next.ry;
+    return next;
+  }
+  next.r = r;
+  if (rx === 0) {
+    delete next.rx;
+  } else {
+    next.rx = rx;
+  }
+  if (ry === 0) {
+    delete next.ry;
+  } else {
+    next.ry = ry;
+  }
+  return next;
+}
+
 export type QmkLayoutKey = {
   matrix: [number, number]; // [row, col]
   x: number;

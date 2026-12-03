@@ -437,6 +437,8 @@
   "Enter the matrix position for the new key.": "新しいキーのマトリクス位置を入力してください。",
   "Row": "行",
   "Column": "列",
+  "Width (U)": "幅 (U)",
+  "Height (U)": "高さ (U)",
   "A key with this matrix position already exists.": "このマトリクス位置のキーは既に存在します。",
   "Row must be 0-{{maxRow}} and Column must be 0-{{maxCol}}.": "行は0〜{{maxRow}}、列は0〜{{maxCol}}の範囲で指定してください。",
   "Select Layout": "レイアウトを選択",
